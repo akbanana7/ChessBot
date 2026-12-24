@@ -10,6 +10,13 @@ peice_ranks = {
     "k": 0
 }
 
+pos_ranks = {
+    "castleQ": 20,
+    "castleK": 40,
+    "threat_to": 20,
+    "threat_from": -20,
+}
+
 MAX_DEPTH = 2
 
 def break_fen(fen):
@@ -19,7 +26,7 @@ def break_fen(fen):
     return position
 
 
-def calc_favour(pos, turn):
+def calc_favour(pos):
     w_score = 0
     b_score = 0
     for row in pos:
@@ -30,41 +37,62 @@ def calc_favour(pos, turn):
                 b_score += peice_ranks[str(peice).lower()]
     return w_score,b_score
 
+def can_castle(pos, turn):
+    castle_str = pos[2]
+    if turn == "w":
+        return "K" in castle_str, "Q" in castle_str
+    if turn == "b":
+        return "k" in castle_str, "q" in castle_str
+    raise ValueError("turn must be 'w' or 'b'")
 
-def calc_score(fut_board, current_depth, my_turn):
-    moves = {}
-    if current_depth > MAX_DEPTH:
-        return
+
+def evaluate_board(board, perspective):
+    position = break_fen(board.fen())
+    white_score, black_score = calc_favour(position[0])
+
+    white_kingside, white_queenside = can_castle(position, "w")
+    black_kingside, black_queenside = can_castle(position, "b")
+
+    if white_kingside:
+        white_score += pos_ranks["castleK"]
+    if white_queenside:
+        white_score += pos_ranks["castleQ"]
+    if black_kingside:
+        black_score += pos_ranks["castleK"]
+    if black_queenside:
+        black_score += pos_ranks["castleQ"]
+
+    score = white_score - black_score
+    return score if perspective == "w" else -score
+
+
+def calc_score(fut_board, current_depth, my_turn, init_turn):
     if fut_board.is_game_over():
-        return 0
+        outcome = fut_board.outcome()
+        if outcome.winner is None:
+            return 0
+        return 100000 if outcome.winner == (init_turn == "w") else -100000
+
+    if current_depth > MAX_DEPTH:
+        return evaluate_board(fut_board, init_turn)
+
+    moves = {}
     for move in fut_board.legal_moves:
         fut_board.push(move)
-
-        future_pos = break_fen(fut_board.fen())
-        future_opp_score, future_my_score = calc_favour(future_pos[0], future_pos[1])
-
-        my_comp_score = future_my_score - current_peice_score
-        opp_comp_score = future_opp_score - opp_peice_score
-
-        fin_score = my_comp_score - opp_comp_score
-
-        next_best_score = calc_score(fut_board, current_depth + 1, not my_turn)
-
-        if next_best_score != None:
-            if my_turn == True:
-                fin_score += int(next_best_score)
-            else:
-                fin_score -= int(next_best_score)
-
+        score = calc_score(fut_board, current_depth + 1, not my_turn, init_turn)
         fut_board.pop()
-
-        moves[move.uci()] = fin_score
+        moves[move.uci()] = score
     if not moves:
-        return 0
-    if current_depth != 0:
-        return moves[max(moves, key=moves.get)] # Returns highest (MAX) move (when calculating)
-    else:
-        return max(moves, key=moves.get)
+        return evaluate_board(fut_board, init_turn)
+
+    if my_turn:
+        if current_depth == 0:
+            return max(moves, key=moves.get)
+        return max(moves.values())
+
+    if current_depth == 0:
+        return min(moves, key=moves.get)
+    return min(moves.values())
 
 
 if __name__ == "__main__":
@@ -96,30 +124,11 @@ if __name__ == "__main__":
                     print("bestmove (none)", flush=True)
                     continue
 
-                current_pos = break_fen(board.fen())
-                    
-                # Code to parse castling pos
-                
-                wking_castle = False
-                wqueen_castle = False
-                bking_castle = False
-                bqueen_castle = False
+                turn = "w" if board.turn == chess.WHITE else "b"
             
-                for i in current_pos[2]:
-                    if i == "K":
-                        wking_castle = True
-                    elif i == "Q":
-                        wqueen_castle = True
-                    elif i == "k":
-                        bking_castle = True
-                    elif i == "q":
-                        bqueen_castle = True
-            
-                turn = current_pos[1]
-                current_peice_score, opp_peice_score = calc_favour(current_pos[0], turn) # Perfect score is 410
-            
-                fin_move = calc_score(board, 0, True)
-                print(f"bestmove {fin_move}", flush=True)
+                fin_move = calc_score(board, 0, True, turn)
+
+                print(f"bestmove {fin_move}", flush=True) # Output move
 
             case "position":
                 if len(command) < 2:
